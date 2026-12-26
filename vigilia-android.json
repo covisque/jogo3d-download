@@ -1,8 +1,8 @@
 {
- "version": "0.9.1",
+ "version": "0.10",
  "min_apk": "0.7",
  "godot": "4.7.2",
- "pck": "vigilia-android-0.9.1.pck",
- "size": 8871212,
- "sha256": "ba77251b2a7d54fab5176c3af81320bd3b90347961662ed50ed53a535b35623d"
+ "pck": "vigilia-android-0.10.pck",
+ "size": 8886972,
+ "sha256": "f4e256692b9d81dfde000a265628111b84163b2ade3d87d2a4749e035f5538dd"
 }
