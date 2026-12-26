@@ -19,6 +19,7 @@ button:disabled{border-color:#77602f;color:#a79c8c}
 button:focus-visible{outline:4px solid #ffc55a;outline-offset:5px}
 #pad b{display:inline-block;min-width:1.7em;line-height:1.6;border-radius:1em;background:#2b222a;border:2px solid #a8752f;color:#9fd69a}
 @media(min-height:900px){html,body{font-size:24px}h1{font-size:110px}}
+#fs{position:fixed;left:50%;top:5%;transform:translateX(-50%);z-index:5;max-width:90vw;padding:.3em 1em;background:#17131bd9;border:2px solid #a8752f;pointer-events:none}
 #bar{width:min(300px,70vw);height:8px;background:#2a2228;border:1px solid #77602f}
 #fill{height:100%;width:0;background:#ffb45c}
 </style>
@@ -33,12 +34,17 @@ button:focus-visible{outline:4px solid #ffc55a;outline-offset:5px}
 <p id="pad" hidden>Controle: aperte <b>A</b> para jogar.</p>
 <p id="tip">No celular, segure de lado. A imagem gira sozinha.</p>
 </div>
+<p id="fs" hidden>Fora da tela cheia: aperte <b>A</b>. Se não entrar, abra o menu do Edge e escolha Tela cheia.</p>
 <script src="vigilia.js"></script>
 <script>
 {
-const SIZES = {"vigilia.pck": 10997652, "vigilia.wasm.gz": 10084286};               // preenchido por tools/build_web.sh
+const SIZES = {"vigilia.pck": 11055184, "vigilia.wasm.gz": 10084286};               // preenchido por tools/build_web.sh
 const $ = id => document.getElementById(id), canvas = $('canvas');
 let rotated = false;
+// O jogo chama quando os quadros ficam lentos por 2 s (scripts/world/quality.gd): desenha em 720 linhas em vez de
+// 1080. A arte tem 360: o desenho é o mesmo, a placa de vídeo pinta menos da metade dos pixels.
+let low = false;
+window.vigiliaLow = () => { low = true; fit(); };
 
 // Tela em pé: gira o jogo 90 graus, para jogar de lado mesmo com a rotação do aparelho travada.
 function fit() {
@@ -49,7 +55,7 @@ function fit() {
   // tremer; e limita a resolução para aliviar o aparelho.
   // (só aparelho de toque conta como "fraco": o cursor do controle no Xbox também é ponteiro grosso, e a TV merece 1080)
   const real = ch * (devicePixelRatio || 1), coarse = matchMedia('(pointer:coarse)').matches && navigator.maxTouchPoints > 0;
-  const k = (real >= 1080 && !coarse ? 1080 : real >= 720 ? 720 : real) / ch;
+  const k = (real >= 1080 && !coarse && !low ? 1080 : real >= 720 ? 720 : real) / ch;
   canvas.width = Math.round(cw * k);
   canvas.height = Math.round(ch * k);
   canvas.style.width = cw + 'px';
@@ -101,6 +107,35 @@ function wake() {
   if (sound && sound.state === 'suspended') sound.resume().catch(() => {});
 }
 for (const ev of ['pointerdown', 'keydown']) addEventListener(ev, wake, true);
+// O Edge do Xbox entrega o controle três vezes: pela Gamepad API (a que o jogo lê), como teclas (códigos 195 a 218
+// e, conforme o modo, setas, Enter, Esc e espaço) e como cursor de mouse. As cópias brigavam com o botão de verdade:
+// o jogo saía do modo controle e as janelas paravam de responder. Aqui a página pede só o controle e descarta, antes
+// de o jogo ver, toda tecla (no Xbox com controle ligado) e o clique que chega colado num botão ou no analógico.
+try { if ('gamepadInputEmulation' in navigator) navigator.gamepadInputEmulation = 'gamepad'; } catch (e) {}
+const XBOX = /Xbox/i.test(navigator.userAgent);
+let padAt = -1e9;
+const padBusy = () => pads().some(g => g.buttons.some(b => b.pressed) || g.axes.some(a => Math.abs(a) > 0.5));
+function ghost(e) {
+  if (!playing || !pads().length) return;
+  if (XBOX && padBusy()) padAt = performance.now();
+  const near = XBOX && performance.now() - padAt < 250, k = e.keyCode;
+  if (e.type.startsWith('key') ? !(k >= 195 && k <= 218) && !XBOX : !near) return;
+  e.stopImmediatePropagation();
+  e.preventDefault();
+}
+for (const ev of ['keydown', 'keyup', 'keypress', 'mousedown', 'mouseup', 'mousemove']) addEventListener(ev, ghost, true);
+if (XBOX) setInterval(() => { if (playing && padBusy()) padAt = performance.now(); }, 50);
+// No Xbox o jogo com a barra do Edge à vista perde botões para o navegador: saiu da tela cheia (ou nunca entrou),
+// a página volta a tentar a cada botão e avisa como entrar.
+let fsTimer = 0;
+function fsHint() {
+  const off = playing && XBOX && !document.fullscreenElement;
+  if (off) full = false;
+  $('fs').hidden = !off;
+  clearTimeout(fsTimer);
+  if (off) fsTimer = setTimeout(() => { $('fs').hidden = true; }, 12000);
+}
+document.addEventListener('fullscreenchange', fsHint);
 // Botões de toque (scripts/autoload/controls.gd): o jogo só os mostra se o último ponteiro foi um dedo de verdade.
 // Mouse, caneta e o cursor que o controle move no Xbox não contam, mesmo quando o navegador os entrega como toque.
 addEventListener('pointerdown', e => {
@@ -133,6 +168,7 @@ function holdPage() {
     })();
   });
   playing = true;
+  setTimeout(fsHint, 2500);
   window.vigiliaStart = window.vigiliaFinger ? 'touch' : pads().length ? 'pad' : '';   // com que o jogo começa
   goFull();
   holdPage();
