@@ -36,7 +36,7 @@ button:focus-visible{outline:4px solid #ffc55a;outline-offset:5px}
 <script src="vigilia.js"></script>
 <script>
 {
-const SIZES = {"vigilia.pck": 8818296, "vigilia.wasm.gz": 10084286};               // preenchido por tools/build_web.sh
+const SIZES = {"vigilia.pck": 8819064, "vigilia.wasm.gz": 10084286};               // preenchido por tools/build_web.sh
 const $ = id => document.getElementById(id), canvas = $('canvas');
 let rotated = false;
 
@@ -101,6 +101,11 @@ function wake() {
   if (sound && sound.state === 'suspended') sound.resume().catch(() => {});
 }
 for (const ev of ['pointerdown', 'keydown']) addEventListener(ev, wake, true);
+// Botões de toque (scripts/autoload/controls.gd): o jogo só os mostra se o último ponteiro foi um dedo de verdade.
+// Mouse, caneta e o cursor que o controle move no Xbox não contam, mesmo quando o navegador os entrega como toque.
+addEventListener('pointerdown', e => {
+  window.vigiliaFinger = e.pointerType === 'touch' && navigator.maxTouchPoints > 0 && !/Xbox/i.test(navigator.userAgent);
+}, true);
 setInterval(() => { if (playing && (!full || sound?.state === 'suspended') && pads().some(g => g.buttons.some(b => b.pressed))) wake(); }, 200);
 // O B do controle (cursor do Xbox) e o gesto de voltar não tiram o jogador da página no meio da partida: a volta
 // cai numa entrada do histórico criada aqui e é desfeita; fechar a aba com controle ligado pede confirmação.
@@ -128,6 +133,7 @@ function holdPage() {
     })();
   });
   playing = true;
+  window.vigiliaStart = window.vigiliaFinger ? 'touch' : pads().length ? 'pad' : '';   // com que o jogo começa
   goFull();
   holdPage();
   navigator.storage?.persist?.().catch(() => {});   // pede ao navegador para não apagar o progresso (IndexedDB)
