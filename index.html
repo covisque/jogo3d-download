@@ -1,0 +1,153 @@
+<!DOCTYPE html>
+<html lang="pt-BR">
+<head>
+<meta charset="utf-8">
+<title>Vigília</title>
+<meta name="claude:search" content="Vigília é um jogo de ação 2D, hack and slash e metroidvania, para jogar no celular ou no computador. O jogador percorre uma megaestrutura escura, luta com combo, dash e mergulho, desperta companions e volta à base para melhorar o grupo. Visual sombrio, com torres sem fim e luz âmbar.">
+<meta name="viewport" content="width=device-width,initial-scale=1,maximum-scale=1,user-scalable=no">
+<style>
+*{box-sizing:border-box}
+html,body{margin:0;height:100%;overflow:hidden;background:#0d0a0f;color:#e8dcc0;font:17px/1.45 Alegreya,Georgia,serif;overscroll-behavior:none;-webkit-user-select:none;user-select:none;-webkit-touch-callout:none}
+@font-face{font-family:Titulo;src:url(titulo.woff2)}
+@font-face{font-family:Alegreya;src:url(texto.woff2)}
+canvas{position:fixed;left:0;top:0;display:block;outline:0;touch-action:none;transform-origin:0 0}
+#start{position:fixed;inset:0;display:grid;place-content:center;justify-items:center;gap:14px;padding:20px;text-align:center;background:#08070c url(bg.png) center/cover;image-rendering:pixelated}
+h1{font:400 64px/1 Titulo,serif;margin:0;text-shadow:0 3px 12px #000}
+p{margin:0;max-width:34ch;text-shadow:0 2px 6px #000,0 0 14px #000}
+button{font:inherit;font-size:clamp(22px,4.4vmin,48px);color:#e8dcc0;background:#43303a;border:3px solid #ffb45c;padding:.6em 2.4em;min-height:52px;cursor:pointer}
+button:disabled{border-color:#77602f;color:#a79c8c}
+button:focus-visible{outline:4px solid #ffc55a;outline-offset:5px}
+#pad b{display:inline-block;min-width:1.7em;line-height:1.6;border-radius:1em;background:#2b222a;border:2px solid #a8752f;color:#9fd69a}
+@media(min-height:900px){html,body{font-size:24px}h1{font-size:110px}}
+#bar{width:min(300px,70vw);height:8px;background:#2a2228;border:1px solid #77602f}
+#fill{height:100%;width:0;background:#ffb45c}
+</style>
+</head>
+<body>
+<canvas id="canvas" tabindex="0"></canvas>
+<div id="start">
+<h1>Vigília</h1>
+<p id="msg">Carregando a estrutura…</p>
+<div id="bar"><div id="fill"></div></div>
+<button id="go" disabled>Jogar</button>
+<p id="pad" hidden>Controle: aperte <b>A</b> para jogar.</p>
+<p id="tip">No celular, segure de lado. A imagem gira sozinha.</p>
+</div>
+<script src="vigilia.js"></script>
+<script>
+{
+const SIZES = {"vigilia.pck": 8818296, "vigilia.wasm.gz": 10084286};               // preenchido por tools/build_web.sh
+const $ = id => document.getElementById(id), canvas = $('canvas');
+let rotated = false;
+
+// Tela em pé: gira o jogo 90 graus, para jogar de lado mesmo com a rotação do aparelho travada.
+function fit() {
+  const w = innerWidth, h = innerHeight;
+  rotated = h > w;
+  const cw = rotated ? h : w, ch = rotated ? w : h;
+  // Altura do jogo em múltiplos de 360 (720 ou 1080): cada pixel de arte ocupa um número inteiro de pixels, sem
+  // tremer; e limita a resolução para aliviar o aparelho.
+  // (só aparelho de toque conta como "fraco": o cursor do controle no Xbox também é ponteiro grosso, e a TV merece 1080)
+  const real = ch * (devicePixelRatio || 1), coarse = matchMedia('(pointer:coarse)').matches && navigator.maxTouchPoints > 0;
+  const k = (real >= 1080 && !coarse ? 1080 : real >= 720 ? 720 : real) / ch;
+  canvas.width = Math.round(cw * k);
+  canvas.height = Math.round(ch * k);
+  canvas.style.width = cw + 'px';
+  canvas.style.height = ch + 'px';
+  canvas.style.transform = rotated ? `translateX(${w}px) rotate(90deg)` : 'none';
+}
+// Usado pelo vigilia.js (ver tools/build_web.sh): posição do dedo na tela -> posição no jogo.
+window.vigiliaPoint = e => rotated
+  ? [e.clientY * canvas.width / innerHeight, (innerWidth - e.clientX) * canvas.height / innerWidth]
+  : [e.clientX * canvas.width / innerWidth, e.clientY * canvas.height / innerHeight];
+addEventListener('resize', fit);
+addEventListener('contextmenu', e => e.preventDefault());
+fit();
+
+const fail = e => { console.error(e); $('msg').textContent = 'Não deu para abrir o jogo neste navegador: ' + (e && e.message || e); $('bar').hidden = true; };
+let got = 0;
+const total = Object.values(SIZES).reduce((a, b) => a + b, 0);
+async function load(name) {
+  const r = await fetch(name);
+  if (!r.ok) throw new Error('falha ao baixar ' + name + ' (' + r.status + ')');
+  const reader = r.body.getReader();
+  const parts = [];
+  for (;;) {
+    const {done, value} = await reader.read();
+    if (done) break;
+    parts.push(value);
+    got += value.length;
+    $('fill').style.width = Math.min(100, got / total * 100) + '%';
+  }
+  return new Blob(parts);
+}
+
+// Controle (Xbox no Edge, bluetooth no celular, USB no PC). Olhar os controles desde o começo também é o que faz o
+// navegador do Xbox oferecer o modo "controles de jogo", em que os botões vão para a página e não para o cursor.
+const pads = () => { try { return [...navigator.getGamepads()].filter(Boolean); } catch (e) { return []; } };
+let playing = false, full = false, sound = null;
+function goFull() {   // tela cheia onde o navegador deixa (Android, PC, Xbox); no iPhone segue na página
+  if (full || document.fullscreenElement) return;   // entrou uma vez: se o jogador sair dela, não insiste
+  const p = document.documentElement.requestFullscreen?.({navigationUI: 'hide'});
+  p?.then(() => { full = true; screen.orientation?.lock?.('landscape')?.catch(() => {}); }).catch(() => {});
+}
+// Tela cheia e som pedem um gesto do jogador. Quem começou pelo A do controle pode não ter dado nenhum que o
+// navegador aceite: os dois são tentados de novo a cada toque, clique, tecla ou botão do controle, até entrarem.
+const AudioBase = window.AudioContext || window.webkitAudioContext;
+if (AudioBase) window.AudioContext = class extends AudioBase { constructor(...a) { super(...a); sound = this; } };
+function wake() {
+  if (!playing) return;
+  goFull();
+  if (sound && sound.state === 'suspended') sound.resume().catch(() => {});
+}
+for (const ev of ['pointerdown', 'keydown']) addEventListener(ev, wake, true);
+setInterval(() => { if (playing && (!full || sound?.state === 'suspended') && pads().some(g => g.buttons.some(b => b.pressed))) wake(); }, 200);
+// O B do controle (cursor do Xbox) e o gesto de voltar não tiram o jogador da página no meio da partida: a volta
+// cai numa entrada do histórico criada aqui e é desfeita; fechar a aba com controle ligado pede confirmação.
+function holdPage() {
+  try { history.pushState({vigilia: 1}, ''); } catch (e) {}
+  addEventListener('popstate', () => { try { history.pushState({vigilia: 1}, ''); } catch (e) {} });
+  addEventListener('beforeunload', e => { if (pads().length) { e.preventDefault(); e.returnValue = ''; } });
+}
+
+(async () => {
+  const [pck, code] = await Promise.all([load('vigilia.pck'), load('vigilia.wasm.gz')]);
+  $('msg').textContent = 'Pronto.';
+  $('go').disabled = false;
+  $('bar').hidden = true;
+  $('go').focus();   // Enter, espaço ou o A do cursor do Xbox já acionam
+  await new Promise(start => {
+    $('go').onclick = start;
+    (function watch() {   // A ou Menu no controle
+      if (playing) return;
+      const list = pads();
+      $('pad').hidden = !list.length;
+      $('tip').hidden = !!list.length;
+      if (list.some(g => g.buttons[0]?.pressed || g.buttons[9]?.pressed)) return start();
+      requestAnimationFrame(watch);
+    })();
+  });
+  playing = true;
+  goFull();
+  holdPage();
+  navigator.storage?.persist?.().catch(() => {});   // pede ao navegador para não apagar o progresso (IndexedDB)
+  $('msg').textContent = 'Entrando…';
+  $('go').disabled = true;
+  await new Promise(r => setTimeout(r, 60));
+  // o motor vai comprimido (39 MB viram 10); alguns servidores já entregam descomprimido
+  const head = new Uint8Array(await code.slice(0, 2).arrayBuffer());
+  const wasm = head[0] === 0x1f && head[1] === 0x8b
+    ? await new Response(code.stream().pipeThrough(new DecompressionStream('gzip'))).blob() : code;
+  const realFetch = window.fetch;
+  window.fetch = (url, o) => String(url).endsWith('.wasm') ? Promise.resolve(new Response(wasm, {headers: {'Content-Type': 'application/wasm'}})) : realFetch(url, o);
+  const engine = new Engine({canvas, canvasResizePolicy: 0, executable: 'vigilia', focusCanvas: true});
+  await Promise.all([engine.init('vigilia'), engine.preloadFile(await pck.arrayBuffer(), 'vigilia.pck')]);
+  await engine.start({args: ['--main-pack', 'vigilia.pck']});
+  fit();
+  $('start').remove();
+  canvas.focus();
+})().catch(fail);
+}
+</script>
+</body>
+</html>
