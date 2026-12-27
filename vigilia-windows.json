@@ -1,0 +1,8 @@
+{
+ "version": "0.19",
+ "min_apk": "0.7",
+ "godot": "4.7.2",
+ "pck": "vigilia-windows-0.19.pck",
+ "size": 15934868,
+ "sha256": "3a4bf8c2b08c11c0d2b376900dfee10f1ec7759e69e0435bff149ed87bc773ce"
+}
