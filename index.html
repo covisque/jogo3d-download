@@ -32,7 +32,6 @@ button:focus-visible{outline:4px solid #ffc55a;outline-offset:5px}
 <div id="bar"><div id="fill"></div></div>
 <button id="go" disabled>Jogar</button>
 <p id="pad" hidden>Controle: aperte <b>A</b> para jogar.</p>
-<p id="tip">No celular, segure de lado. A imagem gira sozinha.</p>
 </div>
 <p id="fs" hidden>Fora da tela cheia: aperte <b>A</b>. Se não entrar, abra o menu do Edge e escolha Tela cheia.</p>
 <script src="vigilia.js"></script>
@@ -162,7 +161,6 @@ function holdPage() {
       if (playing) return;
       const list = pads();
       $('pad').hidden = !list.length;
-      $('tip').hidden = !!list.length;
       if (list.some(g => g.buttons[0]?.pressed || g.buttons[9]?.pressed)) return start();
       requestAnimationFrame(watch);
     })();
