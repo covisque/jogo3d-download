@@ -150,6 +150,10 @@ function holdPage() {
 }
 
 (async () => {
+  // sem WebGL 2 o motor não desenha: avisa antes de baixar, em vez do alerta em inglês do motor
+  let gl2 = false;
+  try { gl2 = !!document.createElement('canvas').getContext('webgl2'); } catch (e) {}
+  if (!gl2) throw new Error('ele está sem aceleração gráfica (WebGL 2). Nas configurações do navegador, em Sistema, ligue "Usar aceleração gráfica quando disponível" e reinicie o navegador. Se já estiver ligada, atualize o navegador ou abra em outro (Chrome, Edge ou Firefox).');
   const [pck, code] = await Promise.all([load('vigilia.pck'), load('vigilia.wasm.gz')]);
   $('msg').textContent = 'Pronto.';
   $('go').disabled = false;
